@@ -3,6 +3,7 @@ package com.riyabodwani.campusconnect.config;
 import com.riyabodwani.campusconnect.filter.JwtAuthenticationFilter;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,13 +18,18 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Value("${cors.allowed-origins:http://localhost:5173}")
+    private String corsAllowedOrigins;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
@@ -44,7 +50,14 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("http://localhost:5173"));
+        List<String> allowedOrigins = Arrays.stream(corsAllowedOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty() && !"*".equals(origin))
+                .collect(Collectors.toList());
+        if (allowedOrigins.isEmpty()) {
+            allowedOrigins = List.of("http://localhost:5173");
+        }
+        configuration.setAllowedOriginPatterns(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Content-Type", "Authorization"));
         configuration.setAllowCredentials(false);
@@ -77,10 +90,19 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/students/login").permitAll()
                 .requestMatchers(HttpMethod.POST, "/recruiters/register").permitAll()
                 .requestMatchers(HttpMethod.POST, "/recruiters/login").permitAll()
-                .requestMatchers(HttpMethod.GET, "/students").hasRole("STUDENT")
+                .requestMatchers(HttpMethod.GET, "/students/me").hasRole("STUDENT")
+                .requestMatchers(HttpMethod.GET, "/students").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/students/**").hasRole("STUDENT")
                 .requestMatchers(HttpMethod.PUT, "/students/**").hasRole("STUDENT")
                 .requestMatchers(HttpMethod.DELETE, "/students/**").hasRole("STUDENT")
+                .requestMatchers(HttpMethod.GET, "/companies", "/companies/**").hasAnyRole("STUDENT", "RECRUITER")
+                .requestMatchers(HttpMethod.PUT, "/companies/**").hasRole("RECRUITER")
+                .requestMatchers(HttpMethod.POST, "/companies").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/companies/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/placement-drives", "/placement-drives/**").hasAnyRole("STUDENT", "RECRUITER")
+                .requestMatchers(HttpMethod.POST, "/placement-drives").hasRole("RECRUITER")
+                .requestMatchers(HttpMethod.PUT, "/placement-drives/**").hasRole("RECRUITER")
+                .requestMatchers(HttpMethod.DELETE, "/placement-drives/**").hasRole("RECRUITER")
                 .requestMatchers(HttpMethod.POST, "/applications").hasRole("STUDENT")
                 .requestMatchers(HttpMethod.GET, "/applications/my").hasRole("STUDENT")
                 .requestMatchers(HttpMethod.DELETE, "/applications/**").hasRole("STUDENT")

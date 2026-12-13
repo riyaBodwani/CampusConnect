@@ -53,6 +53,18 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(errorResponse, HttpStatus.FORBIDDEN);
     }
 
+    @ExceptionHandler(UnauthorizedStudentAccessException.class)
+    public ResponseEntity<?> handleUnauthorizedStudentAccess(UnauthorizedStudentAccessException ex) {
+        ErrorResponse errorResponse = new ErrorResponse(ex.getMessage(), 403, null);
+        return new ResponseEntity<>(errorResponse, HttpStatus.FORBIDDEN);
+    }
+
+    @ExceptionHandler(UnauthorizedCompanyAccessException.class)
+    public ResponseEntity<?> handleUnauthorizedCompanyAccess(UnauthorizedCompanyAccessException ex) {
+        ErrorResponse errorResponse = new ErrorResponse(ex.getMessage(), 403, null);
+        return new ResponseEntity<>(errorResponse, HttpStatus.FORBIDDEN);
+    }
+
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
     public ResponseEntity<?> handleAccessDenied(org.springframework.security.access.AccessDeniedException ex) {
         ErrorResponse errorResponse = new ErrorResponse(ex.getMessage(), 403, null);
@@ -97,6 +109,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(RecruiterEmailAlreadyExistsException.class)
     public ResponseEntity<?> handleRecruiterEmailAlreadyExists(RecruiterEmailAlreadyExistsException ex) {
+        ErrorResponse errorResponse = new ErrorResponse(ex.getMessage(), 400, null);
+        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<?> handleIllegalArgument(IllegalArgumentException ex) {
         ErrorResponse errorResponse = new ErrorResponse(ex.getMessage(), 400, null);
         return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
     }

@@ -5,6 +5,7 @@ import com.riyabodwani.campusconnect.entity.Company;
 import com.riyabodwani.campusconnect.service.CompanyService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -36,8 +37,12 @@ public class CompanyController {
     }
 
     @PutMapping("/{id}")
-    public CompanyResponseDto updateCompany(@PathVariable Long id, @RequestBody Company company) {
-        return CompanyResponseDto.fromEntity(companyService.updateCompany(id, company));
+    public CompanyResponseDto updateCompany(
+            @PathVariable Long id,
+            @RequestBody Company company,
+            Authentication authentication) {
+        return CompanyResponseDto.fromEntity(
+                companyService.updateCompanyForRecruiter(authentication.getName(), id, company));
     }
 
     @DeleteMapping("/{id}")

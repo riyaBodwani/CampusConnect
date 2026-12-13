@@ -1,56 +1,90 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useState, useEffect } from 'react'
+import { createContext, useState, useEffect, useCallback } from 'react'
+import { setUnauthorizedHandler } from '../api/client.js'
 
 export const AuthContext = createContext(null)
 
 const AUTH_STORAGE_KEY = 'campusconnect_auth'
 
+function parseJwtPayload(token) {
+  if (typeof token !== 'string') return null
+  const parts = token.split('.')
+  if (parts.length !== 3) return null
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+    const json = atob(padded)
+    const parsed = JSON.parse(json)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function isTokenUsable(token, expectedRole = null) {
+  const payload = parseJwtPayload(token)
+  if (!payload) return false
+  if (typeof payload.exp === 'number' && Date.now() >= payload.exp * 1000) {
+    return false
+  }
+  if (expectedRole && typeof payload.role === 'string') {
+    if (payload.role.toLowerCase() !== expectedRole.toLowerCase()) {
+      return false
+    }
+  }
+  return true
+}
+
+function sanitizeUser(user) {
+  if (!user || typeof user !== 'object') return null
+  const safeCopy = { ...user }
+  delete safeCopy.password
+  delete safeCopy.token
+  return safeCopy
+}
+
+function clearAllAuthStorage() {
+  try {
+    sessionStorage.removeItem(AUTH_STORAGE_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    localStorage.removeItem(AUTH_STORAGE_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function getStoredAuth() {
-  // Check sessionStorage first, then localStorage
+  // Always purge any legacy persistent localStorage tokens for browser security
+  try {
+    localStorage.removeItem(AUTH_STORAGE_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+
   try {
     const sessionData = sessionStorage.getItem(AUTH_STORAGE_KEY)
     if (sessionData) {
       const parsed = JSON.parse(sessionData)
-      if (parsed && typeof parsed === 'object' && parsed.token && parsed.user) {
-        const cleanUser = { ...parsed.user }
-        delete cleanUser.password
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        parsed.token &&
+        parsed.user &&
+        isTokenUsable(String(parsed.token), parsed.role || null)
+      ) {
         return {
           token: String(parsed.token),
-          user: cleanUser,
+          user: sanitizeUser(parsed.user),
           role: parsed.role || null,
         }
       }
       sessionStorage.removeItem(AUTH_STORAGE_KEY)
     }
   } catch {
-    try {
-      sessionStorage.removeItem(AUTH_STORAGE_KEY)
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  try {
-    const localData = localStorage.getItem(AUTH_STORAGE_KEY)
-    if (localData) {
-      const parsed = JSON.parse(localData)
-      if (parsed && typeof parsed === 'object' && parsed.token && parsed.user) {
-        const cleanUser = { ...parsed.user }
-        delete cleanUser.password
-        return {
-          token: String(parsed.token),
-          user: cleanUser,
-          role: parsed.role || null,
-        }
-      }
-      localStorage.removeItem(AUTH_STORAGE_KEY)
-    }
-  } catch {
-    try {
-      localStorage.removeItem(AUTH_STORAGE_KEY)
-    } catch {
-      // Ignore storage errors
-    }
+    clearAllAuthStorage()
   }
 
   return { token: null, user: null, role: null }
@@ -67,12 +101,17 @@ try {
 }
 
 /**
- * Returns the current active authentication token.
- * Reads memory cache with safe fallback to persistent storage.
+ * Returns the current active, non-expired authentication token.
+ * Reads memory cache with safe fallback to tab-scoped sessionStorage.
  */
 export function getAuthToken() {
   if (currentAuthToken) {
-    return currentAuthToken
+    if (isTokenUsable(currentAuthToken)) {
+      return currentAuthToken
+    }
+    currentAuthToken = null
+    clearAllAuthStorage()
+    return null
   }
   try {
     const stored = getStoredAuth()
@@ -89,40 +128,39 @@ export function getAuthToken() {
 export function AuthProvider({ children }) {
   const [authState, setAuthState] = useState(getStoredAuth)
 
-  // Keep module-level token cache synchronized with React state
+  const logout = useCallback(() => {
+    currentAuthToken = null
+    setAuthState({ token: null, user: null, role: null })
+    clearAllAuthStorage()
+  }, [])
+
+  // Keep module-level token cache and Axios 401 handler synchronized with React state
   useEffect(() => {
     currentAuthToken = authState.token || null
   }, [authState.token])
 
-  const login = (newTokenOrObj, newUser, newRole = null, rememberMe = false) => {
+  useEffect(() => {
+    setUnauthorizedHandler(logout)
+    return () => setUnauthorizedHandler(null)
+  }, [logout])
+
+  const login = (newTokenOrObj, newUser, newRole = null) => {
     let t = newTokenOrObj
     let u = newUser
     let r = newRole
-    let rem = rememberMe
 
     if (newTokenOrObj && typeof newTokenOrObj === 'object' && 'token' in newTokenOrObj && !newUser) {
       t = newTokenOrObj.token
       u = newTokenOrObj.user
       r = newTokenOrObj.role || null
-      rem = Boolean(newTokenOrObj.rememberMe)
     }
 
     // Defensive normalization in case raw backend response is supplied
     let normalizedUser = u
     if (r === 'student' && u?.student) {
       normalizedUser = u.student
-    } else if (u && typeof u === 'object' && 'token' in u) {
-      const copy = { ...u }
-      delete copy.token
-      normalizedUser = copy
     }
-
-    // Ensure password is never stored or kept in user state
-    if (normalizedUser && typeof normalizedUser === 'object' && 'password' in normalizedUser) {
-      const safeCopy = { ...normalizedUser }
-      delete safeCopy.password
-      normalizedUser = safeCopy
-    }
+    normalizedUser = sanitizeUser(normalizedUser)
 
     const nextState = {
       token: t,
@@ -133,35 +171,16 @@ export function AuthProvider({ children }) {
     currentAuthToken = t || null
     setAuthState(nextState)
 
-    if (rem) {
-      try {
-        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextState))
-        sessionStorage.removeItem(AUTH_STORAGE_KEY)
-      } catch {
-        // Ignore storage errors in restricted environments
-      }
-    } else {
-      try {
-        sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextState))
-        localStorage.removeItem(AUTH_STORAGE_KEY)
-      } catch {
-        // Ignore storage errors in restricted environments
-      }
-    }
-  }
-
-  const logout = () => {
-    currentAuthToken = null
-    setAuthState({ token: null, user: null, role: null })
+    // Store token strictly in tab-scoped sessionStorage (never persistent localStorage)
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY)
     } catch {
-      // Ignore
+      // Ignore storage errors
     }
     try {
-      sessionStorage.removeItem(AUTH_STORAGE_KEY)
+      sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextState))
     } catch {
-      // Ignore
+      // Ignore storage errors in restricted environments
     }
   }
 

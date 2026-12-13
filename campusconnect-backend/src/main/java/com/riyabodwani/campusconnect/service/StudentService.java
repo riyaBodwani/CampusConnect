@@ -8,6 +8,7 @@ import com.riyabodwani.campusconnect.entity.Student;
 import com.riyabodwani.campusconnect.exception.EmailAlreadyExistsException;
 import com.riyabodwani.campusconnect.exception.InvalidCredentialsException;
 import com.riyabodwani.campusconnect.exception.StudentNotFoundException;
+import com.riyabodwani.campusconnect.exception.UnauthorizedStudentAccessException;
 import com.riyabodwani.campusconnect.repository.StudentRepository;
 import com.riyabodwani.campusconnect.util.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +64,36 @@ public class StudentService {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new StudentNotFoundException("Student with id " + id + " not found"));
         return mapToResponseDto(student);
+    }
+
+    public StudentResponseDto getCurrentStudent(String authenticatedEmail) {
+        Student student = studentRepository.findByEmail(authenticatedEmail)
+                .orElseThrow(() -> new UnauthorizedStudentAccessException("Authenticated student account not found"));
+        return mapToResponseDto(student);
+    }
+
+    public StudentResponseDto getStudentByIdForStudent(Long id, String authenticatedEmail) {
+        Student authStudent = verifyStudentOwnership(id, authenticatedEmail);
+        return mapToResponseDto(authStudent);
+    }
+
+    public StudentResponseDto updateStudentForStudent(Long id, String authenticatedEmail, StudentRequestDto request) {
+        verifyStudentOwnership(id, authenticatedEmail);
+        return updateStudent(id, request);
+    }
+
+    public void deleteStudentForStudent(Long id, String authenticatedEmail) {
+        verifyStudentOwnership(id, authenticatedEmail);
+        deleteStudent(id);
+    }
+
+    private Student verifyStudentOwnership(Long id, String authenticatedEmail) {
+        Student authStudent = studentRepository.findByEmail(authenticatedEmail)
+                .orElseThrow(() -> new UnauthorizedStudentAccessException("You are not authorized to access this student profile"));
+        if (!authStudent.getId().equals(id)) {
+            throw new UnauthorizedStudentAccessException("You are not authorized to access or modify another student's profile");
+        }
+        return authStudent;
     }
 
     public StudentResponseDto updateStudent(Long id, StudentRequestDto request) {

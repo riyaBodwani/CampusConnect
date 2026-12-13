@@ -5,6 +5,7 @@ import com.riyabodwani.campusconnect.entity.PlacementDrive;
 import com.riyabodwani.campusconnect.service.PlacementDriveService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -31,18 +32,25 @@ public class PlacementDriveController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public PlacementDriveResponseDto createPlacementDrive(@RequestBody PlacementDrive placementDrive) {
-        return PlacementDriveResponseDto.fromEntity(placementDriveService.createPlacementDrive(placementDrive));
+    public PlacementDriveResponseDto createPlacementDrive(
+            @RequestBody PlacementDrive placementDrive,
+            Authentication authentication) {
+        return PlacementDriveResponseDto.fromEntity(
+                placementDriveService.createPlacementDriveForRecruiterEntity(authentication.getName(), placementDrive));
     }
 
     @PutMapping("/{id}")
-    public PlacementDriveResponseDto updatePlacementDrive(@PathVariable Long id, @RequestBody PlacementDrive placementDrive) {
-        return PlacementDriveResponseDto.fromEntity(placementDriveService.updatePlacementDrive(id, placementDrive));
+    public PlacementDriveResponseDto updatePlacementDrive(
+            @PathVariable Long id,
+            @RequestBody PlacementDrive placementDrive,
+            Authentication authentication) {
+        return PlacementDriveResponseDto.fromEntity(
+                placementDriveService.updatePlacementDriveForRecruiterEntity(authentication.getName(), id, placementDrive));
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deletePlacementDrive(@PathVariable Long id) {
-        placementDriveService.deletePlacementDrive(id);
+    public void deletePlacementDrive(@PathVariable Long id, Authentication authentication) {
+        placementDriveService.deletePlacementDriveForRecruiter(authentication.getName(), id);
     }
 }

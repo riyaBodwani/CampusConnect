@@ -1,0 +1,14 @@
+# ==============================================================================
+# CampusConnect Backend - Local Production-Profile Verification Example
+# Copy this file to 'application-prod.local.properties' in campusconnect-backend/
+# to test the 'prod' profile against Neon PostgreSQL locally.
+# 'application-prod.local.properties' is git-ignored and must NEVER be committed.
+# ==============================================================================
+
+# Neon PostgreSQL JDBC Connection (Project: little-king-48115051, Branch: production)
+DB_URL=jdbc:postgresql://<neon-direct-endpoint>/<database-name>?sslmode=require
+DB_USERNAME=<neon_role_username>
+DB_PASSWORD=<neon_role_password>
+
+# JWT Authentication Secret (256-bit / 32-byte or longer key)
+JWT_SECRET=<your_jwt_secret_key_minimum_256_bits>

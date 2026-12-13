@@ -6,9 +6,9 @@ import com.riyabodwani.campusconnect.dto.RecruiterRequestDto;
 import com.riyabodwani.campusconnect.dto.RecruiterResponseDto;
 import com.riyabodwani.campusconnect.entity.Company;
 import com.riyabodwani.campusconnect.entity.Recruiter;
-import com.riyabodwani.campusconnect.exception.CompanyNotFoundException;
 import com.riyabodwani.campusconnect.exception.InvalidRecruiterCredentialsException;
 import com.riyabodwani.campusconnect.exception.RecruiterEmailAlreadyExistsException;
+import com.riyabodwani.campusconnect.exception.UnauthorizedCompanyAccessException;
 import com.riyabodwani.campusconnect.repository.CompanyRepository;
 import com.riyabodwani.campusconnect.repository.RecruiterRepository;
 import com.riyabodwani.campusconnect.util.JwtUtil;
@@ -36,8 +36,29 @@ public class RecruiterService {
             throw new RecruiterEmailAlreadyExistsException("Email '" + requestDto.getEmail() + "' is already registered");
         }
 
-        Company company = companyRepository.findById(requestDto.getCompanyId())
-                .orElseThrow(() -> new CompanyNotFoundException("Company with id " + requestDto.getCompanyId() + " not found"));
+        if (requestDto.getCompanyId() != null) {
+            throw new UnauthorizedCompanyAccessException(
+                    "Self-registration cannot grant access to an existing company by ID. Please register a new company or contact your company administrator.");
+        }
+
+        if (requestDto.getCompanyName() == null || requestDto.getCompanyName().trim().isEmpty()) {
+            throw new IllegalArgumentException("Company Name is required");
+        }
+
+        String companyName = requestDto.getCompanyName().trim();
+        if (companyRepository.findFirstByNameIgnoreCase(companyName).isPresent()) {
+            throw new UnauthorizedCompanyAccessException(
+                    "Company '" + companyName + "' is already registered. Self-registration cannot grant access to an existing company.");
+        }
+
+        Company newCompany = new Company();
+        newCompany.setName(companyName);
+        newCompany.setIndustry("Technology");
+        newCompany.setContactEmail(requestDto.getEmail());
+        newCompany.setContactPhone(requestDto.getPhoneNumber());
+        newCompany.setLocation("Campus Partner");
+        newCompany.setDescription("Registered via CampusConnect Recruiter Portal");
+        Company company = companyRepository.save(newCompany);
 
         Recruiter recruiter = new Recruiter();
         recruiter.setFullName(requestDto.getFullName());

@@ -89,9 +89,13 @@ class SecurityFilterChainTest {
         String token = tokenMatcher.group(1);
         org.junit.jupiter.api.Assertions.assertEquals("STUDENT", jwtUtil.extractRole(token));
 
-        mockMvc.perform(get("/students")
+        mockMvc.perform(get("/students/me")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
+
+        mockMvc.perform(get("/students")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -123,11 +127,70 @@ class SecurityFilterChainTest {
     }
 
     @Test
-    void getAllStudents_withValidJwt_shouldBeAccessible() throws Exception {
+    void getAllStudents_withStudentJwt_shouldReturn403ToPreventPiiExposure() throws Exception {
         String token = jwtUtil.generateToken("student@example.com", 1L);
 
         mockMvc.perform(get("/students")
                         .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void studentOwnership_cannotReadModifyOrDeleteAnotherStudent() throws Exception {
+        long ts = System.currentTimeMillis();
+        String emailA = "owner_" + ts + "@example.com";
+        String emailB = "other_" + ts + "@example.com";
+
+        MvcResult resA = mockMvc.perform(post("/students/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Student A\",\"email\":\"" + emailA + "\",\"password\":\"Secret123!\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        MvcResult resB = mockMvc.perform(post("/students/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Student B\",\"email\":\"" + emailB + "\",\"password\":\"Secret123!\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Matcher mA = Pattern.compile("\"id\"\\s*:\\s*(\\d+)").matcher(resA.getResponse().getContentAsString());
+        Matcher mB = Pattern.compile("\"id\"\\s*:\\s*(\\d+)").matcher(resB.getResponse().getContentAsString());
+        if (!mA.find() || !mB.find()) {
+            throw new IllegalStateException("IDs not found in student registration responses");
+        }
+        long idA = Long.parseLong(mA.group(1));
+        long idB = Long.parseLong(mB.group(1));
+
+        String tokenA = jwtUtil.generateToken(emailA, idA, "STUDENT");
+
+        // Student A cannot read, update, or delete Student B
+        mockMvc.perform(get("/students/" + idB)
+                        .header("Authorization", "Bearer " + tokenA))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/students/" + idB)
+                        .header("Authorization", "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Hijacked\",\"email\":\"" + emailB + "\",\"password\":\"Secret123!\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/students/" + idB)
+                        .header("Authorization", "Bearer " + tokenA))
+                .andExpect(status().isForbidden());
+
+        // Recruiter cannot read /students/me
+        String recruiterToken = jwtUtil.generateRecruiterToken("recruiter@example.com", 99L);
+        mockMvc.perform(get("/students/me")
+                        .header("Authorization", "Bearer " + recruiterToken))
+                .andExpect(status().isForbidden());
+
+        // Student A can read own profile via /students/me and /students/{idA}
+        mockMvc.perform(get("/students/me")
+                        .header("Authorization", "Bearer " + tokenA))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/students/" + idA)
+                        .header("Authorization", "Bearer " + tokenA))
                 .andExpect(status().isOk());
     }
 

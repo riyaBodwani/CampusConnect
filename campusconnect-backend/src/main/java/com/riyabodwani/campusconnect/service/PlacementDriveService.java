@@ -107,6 +107,58 @@ public class PlacementDriveService {
         return PlacementDriveResponseDto.fromEntity(savedDrive);
     }
 
+    public PlacementDrive createPlacementDriveForRecruiterEntity(String recruiterEmail, PlacementDrive placementDrive) {
+        Recruiter recruiter = recruiterRepository.findByEmail(recruiterEmail)
+                .orElseThrow(() -> new RecruiterNotFoundException("Recruiter with email " + recruiterEmail + " not found"));
+
+        Company recruiterCompany = recruiter.getCompany();
+        if (recruiterCompany == null) {
+            throw new UnauthorizedPlacementDriveAccessException("Recruiter is not associated with any company");
+        }
+
+        if (placementDrive.getCompany() != null && placementDrive.getCompany().getId() != null
+                && !placementDrive.getCompany().getId().equals(recruiterCompany.getId())) {
+            throw new UnauthorizedPlacementDriveAccessException("Recruiter cannot create placement drive for another company");
+        }
+
+        placementDrive.setCompany(recruiterCompany);
+        return placementDriveRepository.save(placementDrive);
+    }
+
+    public PlacementDrive updatePlacementDriveForRecruiterEntity(String recruiterEmail, Long driveId, PlacementDrive updated) {
+        Recruiter recruiter = recruiterRepository.findByEmail(recruiterEmail)
+                .orElseThrow(() -> new RecruiterNotFoundException("Recruiter with email " + recruiterEmail + " not found"));
+
+        Company recruiterCompany = recruiter.getCompany();
+        if (recruiterCompany == null) {
+            throw new UnauthorizedPlacementDriveAccessException("Recruiter is not associated with any company");
+        }
+
+        PlacementDrive existingDrive = placementDriveRepository.findById(driveId)
+                .orElseThrow(() -> new PlacementDriveNotFoundException("Placement drive with id " + driveId + " not found"));
+
+        if (existingDrive.getCompany() == null || !existingDrive.getCompany().getId().equals(recruiterCompany.getId())) {
+            throw new UnauthorizedPlacementDriveAccessException("Recruiter cannot update placement drive belonging to another company");
+        }
+
+        if (updated.getCompany() != null && updated.getCompany().getId() != null
+                && !updated.getCompany().getId().equals(recruiterCompany.getId())) {
+            throw new UnauthorizedPlacementDriveAccessException("Recruiter cannot reassign placement drive to another company");
+        }
+
+        existingDrive.setJobTitle(updated.getJobTitle());
+        existingDrive.setJobDescription(updated.getJobDescription());
+        existingDrive.setLocation(updated.getLocation());
+        existingDrive.setMinimumCgpa(updated.getMinimumCgpa());
+        existingDrive.setEligibilityCriteria(updated.getEligibilityCriteria());
+        existingDrive.setSalary(updated.getSalary());
+        existingDrive.setApplicationDeadline(updated.getApplicationDeadline());
+        existingDrive.setStatus(updated.getStatus());
+        existingDrive.setCompany(recruiterCompany);
+
+        return placementDriveRepository.save(existingDrive);
+    }
+
     public List<PlacementDriveResponseDto> getPlacementDrivesForRecruiter(String recruiterEmail) {
         Recruiter recruiter = recruiterRepository.findByEmail(recruiterEmail)
                 .orElseThrow(() -> new RecruiterNotFoundException("Recruiter with email " + recruiterEmail + " not found"));

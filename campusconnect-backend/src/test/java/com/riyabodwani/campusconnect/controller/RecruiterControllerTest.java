@@ -82,10 +82,10 @@ public class RecruiterControllerTest {
     void test1_SuccessfulRegistration_Returns201_And_Test3_PasswordNotReturnedInResponse() throws Exception {
         String payload = "{" +
                 "\"fullName\":\"Pepper Potts\"," +
-                "\"email\":\"pepper@stark.example.com\"," +
+                "\"email\":\"pepper@starknew.example.com\"," +
                 "\"password\":\"StarkSecret123\"," +
                 "\"phoneNumber\":\"9876543210\"," +
-                "\"companyId\":" + savedCompany.getId() +
+                "\"companyName\":\"Stark Tech Alpha\"" +
                 "}";
 
         mockMvc.perform(post("/recruiters/register")
@@ -94,10 +94,10 @@ public class RecruiterControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").exists())
                 .andExpect(jsonPath("$.fullName").value("Pepper Potts"))
-                .andExpect(jsonPath("$.email").value("pepper@stark.example.com"))
+                .andExpect(jsonPath("$.email").value("pepper@starknew.example.com"))
                 .andExpect(jsonPath("$.phoneNumber").value("9876543210"))
-                .andExpect(jsonPath("$.companyId").value(savedCompany.getId()))
-                .andExpect(jsonPath("$.companyName").value("Stark Enterprises"))
+                .andExpect(jsonPath("$.companyId").exists())
+                .andExpect(jsonPath("$.companyName").value("Stark Tech Alpha"))
                 .andExpect(jsonPath("$.password").doesNotExist());
     }
 
@@ -106,10 +106,10 @@ public class RecruiterControllerTest {
         String rawPassword = "SecretPlainPassword!";
         String payload = "{" +
                 "\"fullName\":\"Tony Stark\"," +
-                "\"email\":\"tony@stark.example.com\"," +
+                "\"email\":\"tony@starklab.example.com\"," +
                 "\"password\":\"" + rawPassword + "\"," +
                 "\"phoneNumber\":\"9876543210\"," +
-                "\"companyId\":" + savedCompany.getId() +
+                "\"companyName\":\"Stark Lab Beta\"" +
                 "}";
 
         mockMvc.perform(post("/recruiters/register")
@@ -117,7 +117,7 @@ public class RecruiterControllerTest {
                         .content(payload))
                 .andExpect(status().isCreated());
 
-        Recruiter recruiter = recruiterRepository.findByEmail("tony@stark.example.com").orElseThrow();
+        Recruiter recruiter = recruiterRepository.findByEmail("tony@starklab.example.com").orElseThrow();
         assertNotEquals(rawPassword, recruiter.getPassword(), "Stored password must not be plain text");
         assertTrue(passwordEncoder.matches(rawPassword, recruiter.getPassword()), "Stored password must be a valid BCrypt hash matching the raw password");
     }
@@ -126,10 +126,10 @@ public class RecruiterControllerTest {
     void test4_DuplicateRecruiterEmail_Returns400() throws Exception {
         String payload1 = "{" +
                 "\"fullName\":\"Happy Hogan\"," +
-                "\"email\":\"happy@stark.example.com\"," +
+                "\"email\":\"happy@hogan.example.com\"," +
                 "\"password\":\"HappyPass123\"," +
                 "\"phoneNumber\":\"9876543210\"," +
-                "\"companyId\":" + savedCompany.getId() +
+                "\"companyName\":\"Hogan Security\"" +
                 "}";
 
         mockMvc.perform(post("/recruiters/register")
@@ -140,10 +140,10 @@ public class RecruiterControllerTest {
         // Duplicate registration attempt with same email
         String payload2 = "{" +
                 "\"fullName\":\"Happy Duplicate\"," +
-                "\"email\":\"happy@stark.example.com\"," +
+                "\"email\":\"happy@hogan.example.com\"," +
                 "\"password\":\"DifferentPass123\"," +
                 "\"phoneNumber\":\"9876543211\"," +
-                "\"companyId\":" + savedCompany.getId() +
+                "\"companyName\":\"Hogan Security Two\"" +
                 "}";
 
         mockMvc.perform(post("/recruiters/register")
@@ -151,24 +151,24 @@ public class RecruiterControllerTest {
                         .content(payload2))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("Email 'happy@stark.example.com' is already registered"));
+                .andExpect(jsonPath("$.message").value("Email 'happy@hogan.example.com' is already registered"));
     }
 
     @Test
-    void test5_NonExistingCompany_Returns404() throws Exception {
+    void test5_SelfRegistrationWithExistingCompanyId_Returns403() throws Exception {
         String payload = "{" +
-                "\"fullName\":\"Wong\"," +
-                "\"email\":\"wong@nowhere.example.com\"," +
+                "\"fullName\":\"Attacker\"," +
+                "\"email\":\"attacker@evil.example.com\"," +
                 "\"password\":\"KamarTaj123\"," +
                 "\"phoneNumber\":\"9876543210\"," +
-                "\"companyId\":999999" +
+                "\"companyId\":" + savedCompany.getId() +
                 "}";
 
         mockMvc.perform(post("/recruiters/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
     }
 
     @Test
@@ -191,38 +191,34 @@ public class RecruiterControllerTest {
     }
 
     @Test
-    void test7_SuccessfulRecruiterAssociatedWithCorrectCompany() throws Exception {
-        Company otherCompany = new Company("Wayne Enterprises", "Finance", "https://wayne.example.com", "hr@wayne.example.com", "9876543211", "Gotham", "Holding company");
-        Company savedOtherCompany = companyRepository.save(otherCompany);
-
+    void test7_SuccessfulRecruiterAssociatedWithCorrectNewCompany() throws Exception {
         String payload = "{" +
                 "\"fullName\":\"Lucius Fox\"," +
-                "\"email\":\"lucius@wayne.example.com\"," +
+                "\"email\":\"lucius@waynetech.example.com\"," +
                 "\"password\":\"TechMaster123\"," +
                 "\"phoneNumber\":\"9876543210\"," +
-                "\"companyId\":" + savedOtherCompany.getId() +
+                "\"companyName\":\"Wayne Tech R&D\"" +
                 "}";
 
         mockMvc.perform(post("/recruiters/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.companyId").value(savedOtherCompany.getId()))
-                .andExpect(jsonPath("$.companyName").value("Wayne Enterprises"));
+                .andExpect(jsonPath("$.companyId").exists())
+                .andExpect(jsonPath("$.companyName").value("Wayne Tech R&D"));
 
-        Recruiter recruiter = recruiterRepository.findByEmail("lucius@wayne.example.com").orElseThrow();
-        assertEquals(savedOtherCompany.getId(), recruiter.getCompany().getId());
-        assertEquals("Wayne Enterprises", recruiter.getCompany().getName());
+        Recruiter recruiter = recruiterRepository.findByEmail("lucius@waynetech.example.com").orElseThrow();
+        assertEquals("Wayne Tech R&D", recruiter.getCompany().getName());
     }
 
     @Test
     void test8_RecruiterLogin_Success_Returns200AndValidTokenWithClaimsAndNoPassword() throws Exception {
         String registerPayload = "{" +
                 "\"fullName\":\"James Rhodes\"," +
-                "\"email\":\"rhodey@stark.example.com\"," +
+                "\"email\":\"rhodey@warcorp.example.com\"," +
                 "\"password\":\"WarMachine123!\"," +
                 "\"phoneNumber\":\"9876543210\"," +
-                "\"companyId\":" + savedCompany.getId() +
+                "\"companyName\":\"WarCorp Systems\"" +
                 "}";
 
         mockMvc.perform(post("/recruiters/register")
@@ -231,7 +227,7 @@ public class RecruiterControllerTest {
                 .andExpect(status().isCreated());
 
         String loginPayload = "{" +
-                "\"email\":\"rhodey@stark.example.com\"," +
+                "\"email\":\"rhodey@warcorp.example.com\"," +
                 "\"password\":\"WarMachine123!\"" +
                 "}";
 
@@ -241,10 +237,10 @@ public class RecruiterControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isString())
                 .andExpect(jsonPath("$.fullName").value("James Rhodes"))
-                .andExpect(jsonPath("$.email").value("rhodey@stark.example.com"))
+                .andExpect(jsonPath("$.email").value("rhodey@warcorp.example.com"))
                 .andExpect(jsonPath("$.phoneNumber").value("9876543210"))
-                .andExpect(jsonPath("$.companyId").value(savedCompany.getId()))
-                .andExpect(jsonPath("$.companyName").value("Stark Enterprises"))
+                .andExpect(jsonPath("$.companyId").exists())
+                .andExpect(jsonPath("$.companyName").value("WarCorp Systems"))
                 .andExpect(jsonPath("$.password").doesNotExist())
                 .andReturn();
 
@@ -252,7 +248,7 @@ public class RecruiterControllerTest {
         String token = com.jayway.jsonpath.JsonPath.read(responseBody, "$.token");
         assertNotNull(token);
         assertTrue(jwtUtil.validateToken(token));
-        assertEquals("rhodey@stark.example.com", jwtUtil.extractEmail(token));
+        assertEquals("rhodey@warcorp.example.com", jwtUtil.extractEmail(token));
         assertEquals("RECRUITER", jwtUtil.extractRole(token));
         assertNotNull(jwtUtil.extractRecruiterId(token));
         assertNotNull(jwtUtil.extractClaims(token).getIssuedAt());
@@ -263,10 +259,10 @@ public class RecruiterControllerTest {
     void test9_RecruiterLogin_WrongPassword_Returns401WithGenericMessage() throws Exception {
         String registerPayload = "{" +
                 "\"fullName\":\"Natasha Romanoff\"," +
-                "\"email\":\"natasha@stark.example.com\"," +
+                "\"email\":\"natasha@shield.example.com\"," +
                 "\"password\":\"WidowPass123!\"," +
                 "\"phoneNumber\":\"9876543210\"," +
-                "\"companyId\":" + savedCompany.getId() +
+                "\"companyName\":\"Shield Ops\"" +
                 "}";
 
         mockMvc.perform(post("/recruiters/register")
@@ -275,7 +271,7 @@ public class RecruiterControllerTest {
                 .andExpect(status().isCreated());
 
         String loginPayload = "{" +
-                "\"email\":\"natasha@stark.example.com\"," +
+                "\"email\":\"natasha@shield.example.com\"," +
                 "\"password\":\"WrongPassword!\"" +
                 "}";
 
@@ -308,10 +304,10 @@ public class RecruiterControllerTest {
         // Register recruiter
         String registerPayload = "{" +
                 "\"fullName\":\"Sam Wilson\"," +
-                "\"email\":\"sam@stark.example.com\"," +
+                "\"email\":\"sam@falcon.example.com\"," +
                 "\"password\":\"FalconPass123!\"," +
                 "\"phoneNumber\":\"9876543210\"," +
-                "\"companyId\":" + savedCompany.getId() +
+                "\"companyName\":\"Falcon Aviation\"" +
                 "}";
 
         mockMvc.perform(post("/recruiters/register")
@@ -322,7 +318,7 @@ public class RecruiterControllerTest {
         // 1. Existing email, wrong password
         MvcResult wrongPasswordResult = mockMvc.perform(post("/recruiters/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"sam@stark.example.com\",\"password\":\"WrongPassword\"}"))
+                        .content("{\"email\":\"sam@falcon.example.com\",\"password\":\"WrongPassword\"}"))
                 .andExpect(status().isUnauthorized())
                 .andReturn();
 
@@ -368,5 +364,92 @@ public class RecruiterControllerTest {
         assertEquals("peter@student.example.com", jwtUtil.extractEmail(studentToken));
         assertEquals(student.getId(), jwtUtil.extractStudentId(studentToken));
         assertNull(jwtUtil.extractRecruiterId(studentToken));
+    }
+
+    @Test
+    void test13_RegistrationWithExistingCompanyName_BlockedWith403ToPreventCompanyTakeover() throws Exception {
+        long initialCompanyCount = companyRepository.count();
+
+        String payload = "{" +
+                "\"fullName\":\"Harold Hogan\"," +
+                "\"email\":\"harold@attacker.example.com\"," +
+                "\"password\":\"HaroldPass123!\"," +
+                "\"phoneNumber\":\"9876543210\"," +
+                "\"companyName\":\"Stark Enterprises\"," +
+                "\"designation\":\"Senior Recruiter\"" +
+                "}";
+
+        mockMvc.perform(post("/recruiters/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        assertEquals(initialCompanyCount, companyRepository.count(), "Existing company should remain untouched");
+        assertTrue(recruiterRepository.findByEmail("harold@attacker.example.com").isEmpty());
+    }
+
+    @Test
+    void test14_RegistrationWithNewCompanyName_CreatesAndLinksNewCompany() throws Exception {
+        long initialCompanyCount = companyRepository.count();
+
+        String payload = "{" +
+                "\"fullName\":\"Bruce Wayne\"," +
+                "\"email\":\"bruce@waynecorp.example.com\"," +
+                "\"password\":\"WayneCorp123!\"," +
+                "\"phoneNumber\":\"9876543210\"," +
+                "\"companyName\":\"Wayne Enterprises\"," +
+                "\"designation\":\"Talent Acquisition Lead\"" +
+                "}";
+
+        mockMvc.perform(post("/recruiters/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").exists())
+                .andExpect(jsonPath("$.fullName").value("Bruce Wayne"))
+                .andExpect(jsonPath("$.email").value("bruce@waynecorp.example.com"))
+                .andExpect(jsonPath("$.companyName").value("Wayne Enterprises"));
+
+        assertEquals(initialCompanyCount + 1, companyRepository.count(), "A new company should be created for unseen company names");
+        assertTrue(companyRepository.existsByNameIgnoreCase("Wayne Enterprises"));
+    }
+
+    @Test
+    void test15_RegistrationWithCaseInsensitiveExistingCompanyName_BlockedWith403() throws Exception {
+        long initialCompanyCount = companyRepository.count();
+
+        String payload = "{" +
+                "\"fullName\":\"Pepper Assistant\"," +
+                "\"email\":\"assistant@attacker.example.com\"," +
+                "\"password\":\"StarkSecret123!\"," +
+                "\"phoneNumber\":\"9876543210\"," +
+                "\"companyName\":\"  stark enterprises  \"" +
+                "}";
+
+        mockMvc.perform(post("/recruiters/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        assertEquals(initialCompanyCount, companyRepository.count(), "Case-insensitive existing company takeover must be blocked");
+        assertTrue(recruiterRepository.findByEmail("assistant@attacker.example.com").isEmpty());
+    }
+
+    @Test
+    void test16_RegistrationMissingBothCompanyIdAndCompanyName_Returns400() throws Exception {
+        String payload = "{" +
+                "\"fullName\":\"No Company Recruiter\"," +
+                "\"email\":\"nocompany@example.com\"," +
+                "\"password\":\"ValidPass123!\"," +
+                "\"phoneNumber\":\"9876543210\"" +
+                "}";
+
+        mockMvc.perform(post("/recruiters/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 }

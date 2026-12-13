@@ -2,14 +2,19 @@ package com.riyabodwani.campusconnect.controller;
 
 import com.riyabodwani.campusconnect.entity.Company;
 import com.riyabodwani.campusconnect.entity.PlacementDrive;
+import com.riyabodwani.campusconnect.entity.Recruiter;
+import com.riyabodwani.campusconnect.repository.ApplicationRepository;
 import com.riyabodwani.campusconnect.repository.CompanyRepository;
 import com.riyabodwani.campusconnect.repository.PlacementDriveRepository;
+import com.riyabodwani.campusconnect.repository.RecruiterRepository;
 import com.riyabodwani.campusconnect.util.JwtUtil;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -33,13 +38,25 @@ public class PlacementDriveControllerTest {
     private JwtUtil jwtUtil;
 
     @Autowired
+    private ApplicationRepository applicationRepository;
+
+    @Autowired
     private CompanyRepository companyRepository;
 
     @Autowired
     private PlacementDriveRepository placementDriveRepository;
 
-    private String validToken;
+    @Autowired
+    private RecruiterRepository recruiterRepository;
+
+    @Autowired
+    private BCryptPasswordEncoder passwordEncoder;
+
+    private String studentToken;
+    private String recruiterToken;
+    private String otherRecruiterToken;
     private Company savedCompany;
+    private Company otherCompany;
 
     @BeforeEach
     void setUp() {
@@ -47,17 +64,35 @@ public class PlacementDriveControllerTest {
                 .webAppContextSetup(context)
                 .apply(springSecurity())
                 .build();
-        validToken = jwtUtil.generateToken("student@example.com", 1L, "STUDENT");
 
-        placementDriveRepository.deleteAll();
-        companyRepository.deleteAll();
+        cleanUp();
 
         Company c = new Company("Infosys", "IT Services", "https://infosys.com", "contact@infosys.com", "9876543210", "Pune", "IT Company");
         savedCompany = companyRepository.save(c);
+
+        Company other = new Company("Wipro", "IT Services", "https://wipro.com", "contact@wipro.com", "9876543211", "Bangalore", "IT Company");
+        otherCompany = companyRepository.save(other);
+
+        Recruiter ownerRecruiter = recruiterRepository.save(new Recruiter(
+                "Infosys HR", "hr@infosys.com", passwordEncoder.encode("Secret123!"), "9876543210", savedCompany));
+        Recruiter otherRecruiter = recruiterRepository.save(new Recruiter(
+                "Wipro HR", "hr@wipro.com", passwordEncoder.encode("Secret123!"), "9876543211", otherCompany));
+
+        studentToken = jwtUtil.generateToken("student@example.com", 1L, "STUDENT");
+        recruiterToken = jwtUtil.generateRecruiterToken(ownerRecruiter.getEmail(), ownerRecruiter.getId());
+        otherRecruiterToken = jwtUtil.generateRecruiterToken(otherRecruiter.getEmail(), otherRecruiter.getId());
+    }
+
+    @AfterEach
+    void cleanUp() {
+        applicationRepository.deleteAll();
+        placementDriveRepository.deleteAll();
+        recruiterRepository.deleteAll();
+        companyRepository.deleteAll();
     }
 
     @Test
-    void testCreatePlacementDrive_Success_Returns201() throws Exception {
+    void testCreatePlacementDrive_AsOwningRecruiter_Returns201() throws Exception {
         String payload = "{" +
                 "\"jobTitle\":\"Systems Engineer\"," +
                 "\"jobDescription\":\"Develop and maintain software\"," +
@@ -71,7 +106,7 @@ public class PlacementDriveControllerTest {
                 "}";
 
         mockMvc.perform(post("/placement-drives")
-                        .header("Authorization", "Bearer " + validToken)
+                        .header("Authorization", "Bearer " + recruiterToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
@@ -82,28 +117,42 @@ public class PlacementDriveControllerTest {
     }
 
     @Test
-    void testCreatePlacementDrive_MissingCompany_Returns404() throws Exception {
+    void testCreatePlacementDrive_AsStudent_Returns403() throws Exception {
         String payload = "{" +
-                "\"jobTitle\":\"Systems Engineer\"," +
+                "\"jobTitle\":\"Unauthorized Drive\"," +
                 "\"location\":\"Pune\"," +
-                "\"company\":{\"id\":999999}" +
+                "\"company\":{\"id\":" + savedCompany.getId() + "}" +
                 "}";
 
         mockMvc.perform(post("/placement-drives")
-                        .header("Authorization", "Bearer " + validToken)
+                        .header("Authorization", "Bearer " + studentToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
+                .andExpect(status().isForbidden());
     }
 
     @Test
-    void testGetAllAndGetById_Success() throws Exception {
+    void testCreatePlacementDrive_ForAnotherCompany_Returns403() throws Exception {
+        String payload = "{" +
+                "\"jobTitle\":\"Cross Company Drive\"," +
+                "\"location\":\"Pune\"," +
+                "\"company\":{\"id\":" + otherCompany.getId() + "}" +
+                "}";
+
+        mockMvc.perform(post("/placement-drives")
+                        .header("Authorization", "Bearer " + recruiterToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void testGetAllAndGetById_AsStudent_Success() throws Exception {
         PlacementDrive drive = new PlacementDrive("FullStack Engineer", "Java & React", "Mumbai", 7.0, "CS/IT", 800000.0, LocalDate.of(2026, 12, 1), "OPEN", savedCompany);
         PlacementDrive saved = placementDriveRepository.save(drive);
 
         mockMvc.perform(get("/placement-drives")
-                        .header("Authorization", "Bearer " + validToken))
+                        .header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$[0].companyId").value(savedCompany.getId()))
@@ -111,7 +160,7 @@ public class PlacementDriveControllerTest {
                 .andExpect(jsonPath("$[0].company").doesNotExist());
 
         mockMvc.perform(get("/placement-drives/" + saved.getId())
-                        .header("Authorization", "Bearer " + validToken))
+                        .header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.jobTitle").value("FullStack Engineer"))
                 .andExpect(jsonPath("$.companyId").value(savedCompany.getId()))
@@ -122,13 +171,13 @@ public class PlacementDriveControllerTest {
     @Test
     void testGetPlacementDriveById_NotFound_Returns404() throws Exception {
         mockMvc.perform(get("/placement-drives/999999")
-                        .header("Authorization", "Bearer " + validToken))
+                        .header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
 
     @Test
-    void testUpdatePlacementDrive_Success_Returns200() throws Exception {
+    void testUpdatePlacementDrive_AsOwningRecruiter_Returns200() throws Exception {
         PlacementDrive drive = new PlacementDrive("FullStack Engineer", "Java & React", "Mumbai", 7.0, "CS/IT", 800000.0, LocalDate.of(2026, 12, 1), "OPEN", savedCompany);
         PlacementDrive saved = placementDriveRepository.save(drive);
 
@@ -145,7 +194,7 @@ public class PlacementDriveControllerTest {
                 "}";
 
         mockMvc.perform(put("/placement-drives/" + saved.getId())
-                        .header("Authorization", "Bearer " + validToken)
+                        .header("Authorization", "Bearer " + recruiterToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload))
                 .andExpect(status().isOk())
@@ -158,21 +207,26 @@ public class PlacementDriveControllerTest {
     }
 
     @Test
-    void testUpdatePlacementDrive_MissingCompany_Returns404() throws Exception {
+    void testUpdatePlacementDrive_AsStudentOrCrossCompanyRecruiter_Returns403() throws Exception {
         PlacementDrive drive = new PlacementDrive("FullStack Engineer", "Java & React", "Mumbai", 7.0, "CS/IT", 800000.0, LocalDate.of(2026, 12, 1), "OPEN", savedCompany);
         PlacementDrive saved = placementDriveRepository.save(drive);
 
         String updatePayload = "{" +
-                "\"jobTitle\":\"Lead FullStack Engineer\"," +
-                "\"company\":{\"id\":999999}" +
+                "\"jobTitle\":\"Hijacked Role\"," +
+                "\"company\":{\"id\":" + savedCompany.getId() + "}" +
                 "}";
 
         mockMvc.perform(put("/placement-drives/" + saved.getId())
-                        .header("Authorization", "Bearer " + validToken)
+                        .header("Authorization", "Bearer " + studentToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/placement-drives/" + saved.getId())
+                        .header("Authorization", "Bearer " + otherRecruiterToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatePayload))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -183,7 +237,7 @@ public class PlacementDriveControllerTest {
                 "}";
 
         mockMvc.perform(put("/placement-drives/999999")
-                        .header("Authorization", "Bearer " + validToken)
+                        .header("Authorization", "Bearer " + recruiterToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload))
                 .andExpect(status().isNotFound())
@@ -191,23 +245,37 @@ public class PlacementDriveControllerTest {
     }
 
     @Test
-    void testDeletePlacementDrive_Success_Returns204() throws Exception {
+    void testDeletePlacementDrive_AsOwningRecruiter_Returns204() throws Exception {
         PlacementDrive drive = new PlacementDrive("Data Engineer", "ETL pipelines", "Pune", 7.0, "CS/IT", 750000.0, LocalDate.of(2026, 12, 1), "OPEN", savedCompany);
         PlacementDrive saved = placementDriveRepository.save(drive);
 
         mockMvc.perform(delete("/placement-drives/" + saved.getId())
-                        .header("Authorization", "Bearer " + validToken))
+                        .header("Authorization", "Bearer " + recruiterToken))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/placement-drives/" + saved.getId())
-                        .header("Authorization", "Bearer " + validToken))
+                        .header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void testDeletePlacementDrive_AsStudentOrCrossCompanyRecruiter_Returns403() throws Exception {
+        PlacementDrive drive = new PlacementDrive("Data Engineer", "ETL pipelines", "Pune", 7.0, "CS/IT", 750000.0, LocalDate.of(2026, 12, 1), "OPEN", savedCompany);
+        PlacementDrive saved = placementDriveRepository.save(drive);
+
+        mockMvc.perform(delete("/placement-drives/" + saved.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/placement-drives/" + saved.getId())
+                        .header("Authorization", "Bearer " + otherRecruiterToken))
+                .andExpect(status().isForbidden());
     }
 
     @Test
     void testDeletePlacementDrive_NotFound_Returns404() throws Exception {
         mockMvc.perform(delete("/placement-drives/999999")
-                        .header("Authorization", "Bearer " + validToken))
+                        .header("Authorization", "Bearer " + recruiterToken))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -229,7 +297,7 @@ public class PlacementDriveControllerTest {
         PlacementDrive saved = placementDriveRepository.save(drive);
 
         mockMvc.perform(get("/placement-drives/" + saved.getId())
-                        .header("Authorization", "Bearer " + validToken))
+                        .header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(saved.getId()))
                 .andExpect(jsonPath("$.jobTitle").value("ML Engineer"))

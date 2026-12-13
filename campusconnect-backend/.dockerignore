@@ -1,0 +1,18 @@
+# Exclude local build outputs, IDE files, and all local secret files from Docker image
+target/
+.idea/
+.vscode/
+*.iml
+.git/
+.gitignore
+*.local.properties
+src/main/resources/*.local.properties
+.env
+.env.*
+!.env.example
+secrets/
+*.log
+logs/
+*.pem
+*.key
+*.p12
