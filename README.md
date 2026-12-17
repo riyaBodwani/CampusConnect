@@ -31,6 +31,12 @@ The platform enables users to:
 - Applied JWT authentication and role-based access control
 - Practiced backend testing and API validation
 - Leveraged AI-assisted development tools to streamline workflows
+## 🚀 Live Demo
+
+[Explore CampusConnect](https://campus-connect-eight-omega-26.vercel.app)
+
+Note: The backend is hosted on Render's free tier, so the initial request may take a little longer.
+
 
 ## 👩‍💻 Author
 **Riya Bodwani**
